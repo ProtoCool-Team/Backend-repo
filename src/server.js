@@ -10,6 +10,7 @@ const reservationActionsRouter = require('./reservation-actions.routes');
 const resourceReservationsRouter = require('./resource-reservations.routes');
 const unavailabilityRouter = require('./unavailability.routes');
 const usersRouter = require('./users.routes');
+const approvalsRouter = require('./approvals.routes');
 
 // Fără cheia de semnare, niciun login nu poate funcționa: oprim pornirea.
 if (!process.env.JWT_SECRET) {
@@ -45,6 +46,7 @@ app.use(
 app.use(`${API_PREFIX}/resources`, resourcesRouter);
 app.use(`${API_PREFIX}/locations`, locationsRouter);
 app.use(`${API_PREFIX}/users`, usersRouter);
+app.use(`${API_PREFIX}/approvals`, approvalsRouter);
 app.use(`${API_PREFIX}/me/reservations`, myReservationsRouter);
 app.use(`${API_PREFIX}/me/reservations`, reservationActionsRouter);
 

@@ -110,6 +110,26 @@ Un cercetător primește 403 la rutele de administrare, iar o cerere fără toke
 - Antetul `Authorization` trebuie să fie `Bearer <token>` (orice majuscule);
   un antet greșit dă 401, fără să se mai folosească `X-User-Id`.
 
+## Aprobarea rezervărilor
+
+Rezervările la resursele care cer aprobare intră cu statusul `PENDING`.
+Un administrator le aprobă sau le respinge (doar administratori, 403 altfel):
+
+| Metodă | Adresă                               | Răspuns |
+| ------ | ------------------------------------ | ------- |
+| GET    | `/api/v1/approvals?scope=mine\|all`  | cererile `PENDING` viitoare; `mine` (implicit) = resursele al căror responsabil ești |
+| GET    | `/api/v1/approvals/recent`           | ultimele 20 de decizii, cu administratorul și motivul |
+| POST   | `/api/v1/approvals/{id}/approve`     | cererea, cu statusul `APPROVED` |
+| POST   | `/api/v1/approvals/{id}/reject`      | corp `{"reason": "..."}` (obligatoriu); statusul `REJECTED` |
+
+- Decizia se salvează în `approval_decisions`, iar cercetătorul primește o
+  notificare (`notifications`, tip `APPROVED` / `REJECTED`); motivul apare
+  și în „Rezervările mele”.
+- 409 dacă cererea a fost deja tratată, a început deja sau, la aprobare,
+  resursa a devenit indisponibilă în perioada cererii (KAN-8).
+- Doi administratori nu pot decide aceeași cerere în același timp
+  (rândul rezervării e blocat în tranzacție).
+
 ## Indisponibilitate și reparații (KAN-8)
 
 Un administrator marchează o resursă temporar „În revizie” sau „Defect”
