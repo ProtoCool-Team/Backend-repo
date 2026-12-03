@@ -64,6 +64,7 @@ După oricare variantă, rulați o dată și migrările din `db/migrations`
 | PUT    | `/api/v1/resources/{id}` | înlocuiește resursa (toate câmpurile) – doar administratori |
 | DELETE | `/api/v1/resources/{id}` | 204; 409 dacă resursa are rezervări – doar administratori |
 | GET    | `/api/v1/locations`      | locațiile (clădire, sală, etaj)                         |
+| GET    | `/api/v1/me/notifications` | notificările utilizatorului curent (vezi [Notificări](#notificări)) |
 
 ## Autentificare (KAN-19)
 
@@ -241,6 +242,31 @@ sunt respectate:
 - dacă două cereri vin în același timp, constrângerea
   `no_overlapping_reservations` o respinge pe a doua (cod 23P01 → 409);
 - la prelungire se verifică doar bucata nouă, dintre vechiul și noul sfârșit.
+
+## Notificări
+
+Notificările din aplicație se păstrează în tabelul `notifications`
+(clopoțelul din bara de sus și panoul din „Rezervările mele”). Fiecare
+utilizator le vede doar pe ale lui:
+
+| Metodă | Adresă                                      | Răspuns |
+| ------ | ------------------------------------------- | ------- |
+| GET    | `/api/v1/me/notifications?unread=&limit=`   | ultimele notificări, cele mai noi primele (`limit` 1–50, implicit 20; `unread=true` = doar necitite) |
+| GET    | `/api/v1/me/notifications/unread-count`     | `{"count": 3}` |
+| POST   | `/api/v1/me/notifications/{id}/read`        | notificarea, cu `read_at` completat (404 dacă nu e a ta) |
+| POST   | `/api/v1/me/notifications/read-all`         | `{"updated": 3}`; cu `{"up_to": id}` doar notificările până la aceea inclusiv (cele sosite după rămân necitite; 404 dacă `id` nu e al tău) |
+
+Când se trimit (`src/notifications.js` scrie toate notificările, în aceeași
+tranzacție cu operația care le produce):
+
+| Tip           | Cine o primește | Când |
+| ------------- | --------------- | ---- |
+| `NEW_REQUEST` | responsabilul resursei | un cercetător face o rezervare care cere aprobare (`PENDING`) |
+| `CANCELLED`   | responsabilul resursei | un cercetător își anulează o rezervare `PENDING` sau `APPROVED` (nu și o ciornă `DRAFT`) |
+
+O resursă fără `responsible_admin_id` nu are cui trimite notificarea, așa că
+nu se trimite nimic. Textul notificării are cel mult 500 de caractere (se
+scurtează cu „…”).
 
 ## Erori
 

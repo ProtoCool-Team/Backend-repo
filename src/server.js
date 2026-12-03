@@ -12,6 +12,7 @@ const resourceReservationsRouter = require('./resource-reservations.routes');
 const unavailabilityRouter = require('./unavailability.routes');
 const usersRouter = require('./users.routes');
 const approvalsRouter = require('./approvals.routes');
+const notificationsRouter = require('./notifications.routes');
 
 // Fără cheia de semnare, niciun login nu poate funcționa: oprim pornirea.
 if (!process.env.JWT_SECRET) {
@@ -51,6 +52,7 @@ app.use(`${API_PREFIX}/users`, usersRouter);
 app.use(`${API_PREFIX}/approvals`, approvalsRouter);
 app.use(`${API_PREFIX}/me/reservations`, myReservationsRouter);
 app.use(`${API_PREFIX}/me/reservations`, reservationActionsRouter);
+app.use(`${API_PREFIX}/me/notifications`, notificationsRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Ruta nu există' });

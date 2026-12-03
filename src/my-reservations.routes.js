@@ -3,6 +3,8 @@
 const express = require('express');
 const pool = require('./db');
 const { currentUser, UUID_RE } = require('./current-user');
+const { withTransaction } = require('./transaction');
+const { notify, messages, NOTIFICATION_TYPES } = require('./notifications');
 
 const router = express.Router();
 router.use(currentUser);
@@ -14,6 +16,9 @@ const STATUSES = [
 ];
 // Doar cererile încă active, care n-au început, se pot anula.
 const CANCELLABLE = ['DRAFT', 'PENDING', 'APPROVED'];
+// La anulare, administratorul e anunțat pentru cererile PENDING și
+// rezervările APPROVED, nu și pentru o ciornă DRAFT (nu i-a ajuns niciodată).
+const NOTIFY_ON_CANCEL = ['PENDING', 'APPROVED'];
 const PERIODS = ['upcoming', 'past'];
 
 // O rezervare se poate anula dacă e într-un status din CANCELLABLE și mai
@@ -95,21 +100,43 @@ router.get('/:id', async (req, res) => {
 });
 
 // ANULARE – trece rezervarea în CANCELLED, dacă regulile o permit.
+// Administratorul responsabil de resursă primește o notificare CANCELLED.
 router.patch('/:id/cancel', async (req, res) => {
-  const { rowCount } = await pool.query(
-    `UPDATE reservations rv SET status = 'CANCELLED'
-     FROM resources rs
-     WHERE rs.resource_id = rv.resource_id
-       AND rv.researcher_id = $1 AND rv.reservation_id = $3
-       AND ${CAN_CANCEL_SQL}`,
-    [req.userId, CANCELLABLE, req.params.id],
-  );
+  const cancelled = await withTransaction(async (client) => {
+    // FOR UPDATE: statusul citit aici e cel pe care îl schimbăm.
+    const { rows: [r] } = await client.query(
+      `SELECT rv.status, rv.start_time, rs.name AS resource_name,
+         rs.responsible_admin_id
+       FROM reservations rv JOIN resources rs ON rs.resource_id = rv.resource_id
+       WHERE rv.researcher_id = $1 AND rv.reservation_id = $3
+         AND ${CAN_CANCEL_SQL}
+       FOR UPDATE OF rv`,
+      [req.userId, CANCELLABLE, req.params.id],
+    );
+    if (!r) return false;
+    await client.query(
+      `UPDATE reservations SET status = 'CANCELLED' WHERE reservation_id = $1`,
+      [req.params.id],
+    );
+    if (NOTIFY_ON_CANCEL.includes(r.status)) {
+      await notify(client, {
+        userId: r.responsible_admin_id,
+        reservationId: req.params.id,
+        type: NOTIFICATION_TYPES.CANCELLED,
+        message: messages.cancelledByResearcher({
+          researcherName: req.userName,
+          resourceName: r.resource_name,
+          start: r.start_time,
+        }),
+      });
+    }
+    return true;
+  });
   const row = await findOne(req.userId, req.params.id);
   if (!row) return notFound(res);
-  if (rowCount === 0) {
+  if (!cancelled) {
     return res.status(409).json({ error: cancelRefusal(row) });
   }
-  // TODO (KAN-36): notificare CANCELLED pentru administratorul resursei.
   res.json(row);
 });
 

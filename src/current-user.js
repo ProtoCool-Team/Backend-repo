@@ -52,7 +52,7 @@ async function currentUser(req, res, next) {
   if (found.error) return res.status(found.status).json({ error: found.error });
 
   const { rows } = await pool.query(
-    'SELECT role FROM users WHERE user_id = $1',
+    'SELECT role, full_name FROM users WHERE user_id = $1',
     [found.userId],
   );
   if (!rows.length) {
@@ -60,6 +60,7 @@ async function currentUser(req, res, next) {
   }
   req.userId = found.userId;
   req.userRole = rows[0].role;
+  req.userName = rows[0].full_name;
   next();
 }
 

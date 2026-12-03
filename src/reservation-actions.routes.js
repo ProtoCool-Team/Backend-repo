@@ -9,6 +9,7 @@ const { OVERLAP_MESSAGE, isFree } = require('./overlap');
 const { parseInterval, checkRules } = require('./reservation-rules');
 const { findOne } = require('./my-reservations.routes');
 const { withTransaction } = require('./transaction');
+const { notify, messages, NOTIFICATION_TYPES } = require('./notifications');
 
 const router = express.Router();
 router.use(currentUser);
@@ -45,7 +46,8 @@ router.post('/', async (req, res) => {
   if (interval.error) return res.status(400).json({ error: interval.error });
   const { start, end } = interval;
 
-  // Regulile și salvarea, în aceeași tranzacție.
+  // Regulile, salvarea și notificarea pentru responsabil, în aceeași
+  // tranzacție.
   const result = await withTransaction(async (client) => {
     const resource = await lockResource(client, resourceId);
     if (!resource) return { status: 404, error: 'Resursa nu a fost găsită' };
@@ -63,7 +65,21 @@ router.post('/', async (req, res) => {
        RETURNING reservation_id`,
       [resourceId, req.userId, start, end, purpose, status],
     );
-    return { id: rows[0].reservation_id };
+    const id = rows[0].reservation_id;
+    // O cerere care așteaptă aprobare îl anunță pe administratorul resursei.
+    if (status === 'PENDING') {
+      await notify(client, {
+        userId: resource.responsible_admin_id,
+        reservationId: id,
+        type: NOTIFICATION_TYPES.NEW_REQUEST,
+        message: messages.newRequest({
+          researcherName: req.userName,
+          resourceName: resource.name,
+          start,
+        }),
+      });
+    }
+    return { id };
   });
   if (result.error) {
     return res.status(result.status).json({ error: result.error });
