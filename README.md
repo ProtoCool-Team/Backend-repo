@@ -24,6 +24,11 @@ Varianta 2 – doar structura (fără date), din acest repository:
 
 Backup-ul nu se urcă pe GitHub: conține parolele (hash) utilizatorilor de test.
 
+După oricare variantă, rulați o dată și migrările din `db/migrations`
+(tabelele adăugate după schema inițială):
+
+    psql -U postgres -d rrm_db -f db/migrations/001_password_reset_tokens.sql
+
 ## Pornire
 
 1. `npm install`
@@ -39,6 +44,8 @@ Backup-ul nu se urcă pe GitHub: conține parolele (hash) utilizatorilor de test
    | `DEMO_USER_ID` | `a0000000-0000-0000-0000-000000000003` (folosit doar cu `ALLOW_DEMO_AUTH=true`) |
    | `JWT_SECRET`   | un text lung și aleatoriu (semnează token-urile de login) |
    | `JWT_EXPIRES_IN` | `8h` (cât e valabil un login)                           |
+   | `FRONTEND_URL` | `http://localhost:5173` (pentru linkul din emailul de resetare) |
+   | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | serverul de email; fără `SMTP_HOST`, linkul de resetare apare în terminal |
    | `ALLOWED_EMAIL_DOMAINS` | `usv.ro` (domeniile acceptate la creare cont; include subdomeniile). Lipsă = `usv.ro`; gol = orice domeniu |
 
    Fără `JWT_SECRET`, serverul nu pornește.
@@ -78,6 +85,21 @@ Backup-ul nu se urcă pe GitHub: conține parolele (hash) utilizatorilor de test
 - La creare cont se acceptă doar emailurile din `ALLOWED_EMAIL_DOMAINS`.
 - SSO cu contul universității (Microsoft) are nevoie de înregistrarea aplicației
   de către departamentul IT; până atunci folosim login cu email și parolă.
+
+## Ai uitat parola?
+
+| Metodă | Adresă                          | Corp                    | Răspuns |
+| ------ | ------------------------------- | ----------------------- | ------- |
+| POST   | `/api/v1/auth/forgot-password`  | `{"email": "..."}`      | 200 cu același mesaj, fie că emailul există, fie că nu |
+| POST   | `/api/v1/auth/reset-password`   | `{"token", "password"}` | 200; 400 dacă linkul e expirat, folosit sau parola e prea slabă |
+
+- Linkul (`FRONTEND_URL/#reset-password?token=...`) e valabil 30 de minute
+  și o singură dată; un link nou îl anulează pe cel vechi; cel mult un
+  email pe minut pentru același cont.
+- În baza de date se păstrează doar hash-ul SHA-256 al token-ului
+  (`password_reset_tokens`, vezi `db/migrations`).
+- Fără `SMTP_HOST` în `.env`, emailul nu pleacă: textul lui, cu linkul,
+  apare în terminalul în care rulează backend-ul.
 
 ## Roluri și utilizatori (KAN-20)
 
