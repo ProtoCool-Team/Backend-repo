@@ -14,8 +14,9 @@ const BLOCKING = ['PENDING', 'APPROVED', 'ACTIVE'];
 const OVERLAP_MESSAGE =
   'Intervalul se suprapune cu o rezervare existentă pentru această resursă';
 
-async function isFree(resourceId, start, end) {
-  const { rows } = await pool.query(
+// db = pool sau clientul unei tranzacții.
+async function isFree(resourceId, start, end, db = pool) {
+  const { rows } = await db.query(
     'SELECT is_resource_free($1, $2, $3) AS free',
     [resourceId, start, end],
   );

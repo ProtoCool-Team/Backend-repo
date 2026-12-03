@@ -42,8 +42,8 @@ function checkBasicRules(resource, start, end, now = new Date()) {
 
 // Intervalul trebuie să fie într-o singură zi, în orarul resursei.
 // O resursă fără orar definit se poate rezerva oricând.
-async function checkSchedule(resourceId, start, end) {
-  const { rows } = await pool.query(
+async function checkSchedule(resourceId, start, end, db = pool) {
+  const { rows } = await db.query(
     `SELECT
        COUNT(*) AS windows,
        COUNT(*) FILTER (
@@ -65,8 +65,8 @@ async function checkSchedule(resourceId, start, end) {
 
 // Resursa nu se poate rezerva în perioadele de indisponibilitate
 // (mentenanță, calibrare, reparații).
-async function checkUnavailability(resourceId, start, end) {
-  const { rows } = await pool.query(
+async function checkUnavailability(resourceId, start, end, db = pool) {
+  const { rows } = await db.query(
     `SELECT reason, start_date, end_date FROM unavailability_periods
      WHERE resource_id = $1
        AND start_date <= ($3::timestamptz AT TIME ZONE $4)::date
@@ -82,10 +82,11 @@ async function checkUnavailability(resourceId, start, end) {
 }
 
 // Toate regulile KAN-16, în ordine; întoarce primul mesaj de eroare.
-async function checkRules(resource, start, end) {
+// db = pool sau clientul unei tranzacții (verificare și salvare împreună).
+async function checkRules(resource, start, end, db = pool) {
   return checkBasicRules(resource, start, end) ||
-    (await checkUnavailability(resource.resource_id, start, end)) ||
-    (await checkSchedule(resource.resource_id, start, end));
+    (await checkUnavailability(resource.resource_id, start, end, db)) ||
+    (await checkSchedule(resource.resource_id, start, end, db));
 }
 
 module.exports = {

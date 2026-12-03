@@ -74,6 +74,9 @@ const PG_ERRORS = {
   // RAISE EXCEPTION din trigger-ele de rol (P0001). Mesajul depinde de
   // trigger: trg_reservations_researcher sau trg_decisions_administrator.
   'P0001': (req, err) => [403, roleTriggerMessage(err.message)],
+  // Două tranzacții simultane s-au blocat reciproc (deadlock): Postgres o
+  // anulează pe una, care poate fi reîncercată.
+  '40P01': () => [409, 'Operația s-a suprapus cu alta. Încearcă din nou.'],
 };
 
 function roleTriggerMessage(message = '') {
