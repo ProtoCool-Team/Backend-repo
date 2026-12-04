@@ -12,6 +12,7 @@ const resourceReservationsRouter = require('./resource-reservations.routes');
 const unavailabilityRouter = require('./unavailability.routes');
 const usersRouter = require('./users.routes');
 const approvalsRouter = require('./approvals.routes');
+const notificationsRouter = require('./notifications.routes');
 
 // Fără cheia de semnare, niciun login nu poate funcționa: oprim pornirea.
 if (!process.env.JWT_SECRET) {
@@ -51,6 +52,7 @@ app.use(`${API_PREFIX}/users`, usersRouter);
 app.use(`${API_PREFIX}/approvals`, approvalsRouter);
 app.use(`${API_PREFIX}/me/reservations`, myReservationsRouter);
 app.use(`${API_PREFIX}/me/reservations`, reservationActionsRouter);
+app.use(`${API_PREFIX}/me/notifications`, notificationsRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: 'Ruta nu există' });
@@ -74,6 +76,9 @@ const PG_ERRORS = {
   // RAISE EXCEPTION din trigger-ele de rol (P0001). Mesajul depinde de
   // trigger: trg_reservations_researcher sau trg_decisions_administrator.
   'P0001': (req, err) => [403, roleTriggerMessage(err.message)],
+  // Două tranzacții simultane s-au blocat reciproc (deadlock): Postgres o
+  // anulează pe una, care poate fi reîncercată.
+  '40P01': () => [409, 'Operația s-a suprapus cu alta. Încearcă din nou.'],
 };
 
 function roleTriggerMessage(message = '') {
