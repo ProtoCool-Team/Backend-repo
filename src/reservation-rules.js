@@ -88,4 +88,9 @@ async function checkRules(resource, start, end) {
     (await checkSchedule(resource.resource_id, start, end));
 }
 
-module.exports = { parseInterval, checkRules, checkBasicRules };
+module.exports = {
+  parseInterval,
+  checkRules,
+  checkBasicRules,
+  checkUnavailability,
+};
