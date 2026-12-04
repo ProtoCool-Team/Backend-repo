@@ -56,6 +56,11 @@ const messages = {
   cancelledByResearcher: ({ researcherName, resourceName, start }) =>
     `${researcherName} a anulat rezervarea pentru „${resourceName}” ` +
     `din ${formatDateTime(start)}.`,
+
+  // Pentru cercetător: resursa a fost marcată „În revizie” / „Defect”.
+  cancelledByUnavailability: ({ resourceName, start, note }) =>
+    `Rezervarea pentru „${resourceName}” din ${formatDateTime(start)} ` +
+    `a fost anulată: resursa este indisponibilă în acea perioadă (${note}).`,
 };
 
 module.exports = { NOTIFICATION_TYPES, notify, messages };

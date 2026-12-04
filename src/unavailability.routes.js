@@ -15,9 +15,11 @@ const {
   TIME_ZONE,
   TODAY_SQL,
   PERIOD_COLUMNS,
+  TYPE_LABELS,
   encodeReason,
   toPeriod,
 } = require('./unavailability');
+const { notify, messages, NOTIFICATION_TYPES } = require('./notifications');
 
 const router = express.Router({ mergeParams: true });
 
@@ -46,6 +48,55 @@ function isValidDateString(value) {
   );
 }
 
+// Rezervările care nu s-au încheiat încă și se suprapun cu zilele
+// [startDate, endDate] (ora României).
+// will_cancel: se anulează cererile în așteptare (PENDING, chiar dacă
+// intervalul lor a început: nu mai pot fi aprobate) și rezervările aprobate
+// care n-au început. Cele aprobate aflate în desfășurare sunt doar raportate.
+// lock = true le blochează (FOR UPDATE), ca să fie anulate în tranzacție.
+async function overlappingReservations(
+  db, resourceId, startDate, endDate, lock = false,
+) {
+  const { rows } = await db.query(
+    `SELECT rv.reservation_id, rv.researcher_id, rv.start_time, rv.end_time,
+       rv.status, u.full_name AS researcher_name,
+       (rv.status = 'PENDING' OR
+         (rv.status = 'APPROVED' AND rv.start_time > now())) AS will_cancel
+     FROM reservations rv
+     JOIN users u ON u.user_id = rv.researcher_id
+     WHERE rv.resource_id = $1
+       AND rv.status = ANY($4::text[])
+       AND rv.end_time > now()
+       AND tstzrange(rv.start_time, rv.end_time, '[)') && tstzrange(
+         ($2::date)::timestamp AT TIME ZONE $5,
+         (($3::date) + 1)::timestamp AT TIME ZONE $5,
+         '[)'
+       )
+     ORDER BY rv.start_time
+     ${lock ? 'FOR UPDATE OF rv' : ''}`,
+    [resourceId, startDate, endDate, BLOCKING, TIME_ZONE],
+  );
+  return rows;
+}
+
+function splitAffected(rows) {
+  return {
+    cancellable: rows.filter((r) => r.will_cancel),
+    ongoing: rows.filter((r) => !r.will_cancel),
+  };
+}
+
+// Ce vede administratorul despre o rezervare afectată.
+function toAffected(r) {
+  return {
+    reservation_id: r.reservation_id,
+    researcher_name: r.researcher_name,
+    start_time: r.start_time,
+    end_time: r.end_time,
+    status: r.status,
+  };
+}
+
 // :id vine din montarea părintelui (mergeParams), așa că router.param('id')
 // nu se declanșează aici; îl verificăm pe fiecare rută, după autentificare.
 function validateResourceId(req, res, next) {
@@ -62,14 +113,9 @@ router.param('periodId', (req, res, next, periodId) => {
   next();
 });
 
-function validatePeriodBody(body = {}) {
+// start_date / end_date (YYYY-MM-DD), din corp sau din query.
+function validateDates(start_date, end_date) {
   const errors = [];
-  const { type, start_date, end_date, details } = body;
-
-  if (!UNAVAILABILITY_TYPES.includes(type)) {
-    errors.push('type trebuie să fie IN_REVIEW sau DEFECT');
-  }
-
   const startValid = isValidDateString(start_date);
   const endValid = isValidDateString(end_date);
   if (!startValid) {
@@ -81,6 +127,17 @@ function validatePeriodBody(body = {}) {
   if (startValid && endValid && end_date < start_date) {
     errors.push('Data de sfârșit nu poate fi înainte de data de început');
   }
+  return errors;
+}
+
+function validatePeriodBody(body = {}) {
+  const errors = [];
+  const { type, start_date, end_date, details } = body;
+
+  if (!UNAVAILABILITY_TYPES.includes(type)) {
+    errors.push('type trebuie să fie IN_REVIEW sau DEFECT');
+  }
+  errors.push(...validateDates(start_date, end_date));
 
   if (details !== undefined && details !== null) {
     if (typeof details !== 'string') {
@@ -115,7 +172,33 @@ router.get('/', currentUser, validateResourceId, async (req, res) => {
   res.json(rows.map(toPeriod));
 });
 
+// Previzualizare înainte de salvare (doar administratori): ce rezervări
+// s-ar anula și care sunt deja în desfășurare.
+//   GET /affected?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD
+router.get('/affected', ...adminOnly, validateResourceId, async (req, res) => {
+  const { start_date, end_date } = req.query;
+  const errors = validateDates(start_date, end_date);
+  if (errors.length) return res.status(400).json({ errors });
+
+  const exists = await pool.query(
+    'SELECT 1 FROM resources WHERE resource_id = $1',
+    [req.params.id],
+  );
+  if (!exists.rowCount) return send(res, RESOURCE_NOT_FOUND);
+
+  const rows = await overlappingReservations(
+    pool, req.params.id, start_date, end_date,
+  );
+  const { cancellable, ongoing } = splitAffected(rows);
+  res.json({
+    to_cancel: cancellable.map(toAffected),
+    ongoing: ongoing.map(toAffected),
+  });
+});
+
 // Adaugă o perioadă de indisponibilitate (doar administratori).
+// Rezervările viitoare din perioadă se anulează, iar cercetătorii primesc
+// o notificare CANCELLED, totul în aceeași tranzacție.
 router.post('/', ...adminOnly, validateResourceId, async (req, res) => {
   const body = req.body || {};
   const errors = validatePeriodBody(body);
@@ -129,7 +212,7 @@ router.post('/', ...adminOnly, validateResourceId, async (req, res) => {
 
     // FOR UPDATE serializează adăugările simultane pentru aceeași resursă.
     const { rows: [resource] } = await client.query(
-      `SELECT ($2::date < ${TODAY_SQL}) AS in_past
+      `SELECT name, ($2::date < ${TODAY_SQL}) AS in_past
        FROM resources WHERE resource_id = $1 FOR UPDATE`,
       [id, start_date],
     );
@@ -166,27 +249,44 @@ router.post('/', ...adminOnly, validateResourceId, async (req, res) => {
       [id, start_date, end_date, encodeReason(type, details)],
     );
 
-    // Rezervările care nu s-au încheiat încă și cad în perioadă.
-    // TODO: rezervările afectate nu sunt anulate automat aici; notificările
-    // pentru utilizatorii afectați vor fi implementate într-un tichet ulterior.
-    const { rows: affected } = await client.query(
-      `SELECT reservation_id, start_time, end_time, status
-       FROM reservations
-       WHERE resource_id = $1
-         AND status = ANY($4::text[])
-         AND end_time > now()
-         AND tstzrange(start_time, end_time, '[)') && tstzrange(
-           ($2::date)::timestamp AT TIME ZONE $5,
-           (($3::date) + 1)::timestamp AT TIME ZONE $5,
-           '[)'
-         )
-       ORDER BY start_time`,
-      [id, start_date, end_date, BLOCKING, TIME_ZONE],
+    // Rezervările din perioadă: cele viitoare se anulează și cercetătorii
+    // sunt anunțați; cele deja începute sunt doar raportate.
+    const affected = await overlappingReservations(
+      client, id, start_date, end_date, true,
     );
+    const { cancellable, ongoing } = splitAffected(affected);
+    if (cancellable.length) {
+      await client.query(
+        `UPDATE reservations SET status = 'CANCELLED'
+         WHERE reservation_id = ANY($1::uuid[])`,
+        [cancellable.map((r) => r.reservation_id)],
+      );
+    }
+    const label = TYPE_LABELS[type];
+    const note = details?.trim() ? `${label}: ${details.trim()}` : label;
+    for (const r of cancellable) {
+      await notify(client, {
+        userId: r.researcher_id,
+        reservationId: r.reservation_id,
+        type: NOTIFICATION_TYPES.CANCELLED,
+        message: messages.cancelledByUnavailability({
+          resourceName: resource.name,
+          start: r.start_time,
+          note,
+        }),
+      });
+    }
 
     return {
       status: 201,
-      body: { period: toPeriod(inserted), affected_reservations: affected },
+      body: {
+        period: toPeriod(inserted),
+        cancelled_reservations: cancellable.map((r) => ({
+          ...toAffected(r),
+          status: 'CANCELLED',
+        })),
+        ongoing_reservations: ongoing.map(toAffected),
+      },
     };
   });
 

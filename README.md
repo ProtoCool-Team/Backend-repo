@@ -162,7 +162,8 @@ pentru un interval de zile. Perioadele stau în tabelul
 | Metodă | Adresă | Răspuns |
 | ------ | ------ | ------- |
 | GET    | `/api/v1/resources/{id}/unavailability` | perioadele curente și viitoare (orice utilizator logat) |
-| POST   | `/api/v1/resources/{id}/unavailability` | `{type, start_date, end_date, details}` – doar administratori; 201 `{period, affected_reservations}` |
+| GET    | `/api/v1/resources/{id}/unavailability/affected?start_date=&end_date=` | previzualizare, doar administratori: `{to_cancel, ongoing}` – rezervările care s-ar anula și cele deja începute |
+| POST   | `/api/v1/resources/{id}/unavailability` | `{type, start_date, end_date, details}` – doar administratori; 201 `{period, cancelled_reservations, ongoing_reservations}` |
 | DELETE | `/api/v1/resources/{id}/unavailability/{periodId}` | 204 dacă perioada începe azi sau mai târziu (se șterge); 200 dacă a început înainte de azi și e în curs (se încheie ieri); 409 dacă s-a încheiat |
 
 - `type`: `IN_REVIEW` sau `DEFECT`. Schema nu s-a schimbat: tipul se
@@ -170,8 +171,21 @@ pentru un interval de zile. Perioadele stau în tabelul
   sunt tratate ca „În revizie”.
 - Datele sunt zile (`YYYY-MM-DD`, ora României); perioada nu poate începe
   în trecut și nu se poate suprapune cu alta a aceleiași resurse (409).
-- `affected_reservations` = rezervările active din perioadă. Nu se anulează
-  automat; anunțarea utilizatorilor vine cu notificările.
+- Rezervările din perioadă (pentru ambele tipuri):
+  - cererile în așteptare (`PENDING`) și rezervările aprobate care n-au
+    început încă trec în `CANCELLED`,
+    iar fiecare cercetător primește o notificare `CANCELLED` cu motivul
+    (ex. „Defect: ecran spart”); sunt întoarse în `cancelled_reservations`;
+  - cele deja începute nu se anulează, doar se raportează în
+    `ongoing_reservations`, ca administratorul să vorbească cu cercetătorul.
+  - Perioada, anulările și notificările se salvează în aceeași tranzacție.
+    Ștergerea perioadei nu reface rezervările anulate.
+- Fiecare rezervare din aceste liste are `reservation_id`, `researcher_name`,
+  `start_time`, `end_time`, `status`.
+- Previzualizarea (`/affected`) nu verifică dacă perioada începe în trecut
+  sau se suprapune cu alta; acestea se verifică doar la salvare.
+- Câmpul vechi `affected_reservations` din răspunsul POST a fost înlocuit de
+  `cancelled_reservations` și `ongoing_reservations`.
 - `GET /resources` întoarce la fiecare resursă `unavailability`: perioada
   curentă (`active: true`) sau următoarea, ori `null`.
 
@@ -263,6 +277,7 @@ tranzacție cu operația care le produce):
 | ------------- | --------------- | ---- |
 | `NEW_REQUEST` | responsabilul resursei | un cercetător face o rezervare care cere aprobare (`PENDING`) |
 | `CANCELLED`   | responsabilul resursei | un cercetător își anulează o rezervare `PENDING` sau `APPROVED` (nu și o ciornă `DRAFT`) |
+| `CANCELLED`   | cercetătorul | rezervarea lui a fost anulată pentru că resursa a fost marcată „În revizie” / „Defect” (KAN-8) |
 
 O resursă fără `responsible_admin_id` nu are cui trimite notificarea, așa că
 nu se trimite nimic. Textul notificării are cel mult 500 de caractere (se
