@@ -7,11 +7,11 @@ const bcrypt = require('bcryptjs');
 const pool = require('./db');
 const { createToken } = require('./auth-token');
 const { currentUser } = require('./current-user');
+const { passwordError } = require('./password-rules');
 
 const router = express.Router();
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MIN_PASSWORD = 8;
 
 // KAN-20: conturi noi doar cu emailul facultății (cerința 6.1).
 // ALLOWED_EMAIL_DOMAINS=usv.ro acceptă și subdomeniile (student.usv.ro).
@@ -72,11 +72,8 @@ function validateRegister(body) {
     errors.email = 'Folosește adresa de email a facultății ' +
       `(${allowedDomains().map((d) => `@${d}`).join(', ')}).`;
   }
-  if (password.length < MIN_PASSWORD ||
-      !/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) {
-    errors.password = `Parola trebuie să aibă cel puțin ${MIN_PASSWORD} ` +
-      'caractere, cu litere și cifre.';
-  }
+  const weak = passwordError(password);
+  if (weak) errors.password = weak;
   return { errors, fullName, email, password };
 }
 
