@@ -42,6 +42,12 @@ Pe baza fișierelor de configurare și a codului sursă din `Backend-repo` și `
 
 ### 3.1. Baza de date PostgreSQL (`rrm_db`)
 
+Dacă PowerShell nu recunoaște comanda `psql`, adăugați întâi folderul PostgreSQL, în aceeași fereastră:
+
+```powershell
+$env:Path += ";C:\Program Files\PostgreSQL\17\bin"
+```
+
 1. Deschideți **PowerShell** în directorul `Backend-repo` și creați baza de date curată, apoi importați structura din `db/schema.sql`:
 
 ```powershell
@@ -55,7 +61,7 @@ psql -U postgres -d rrm_db -f db/schema.sql
 psql -U postgres -d rrm_db -f db/migrations/001_password_reset_tokens.sql
 ```
 
-3. **Date inițiale necesare (locații)**:
+3. **Date inițiale necesare (locații)** – pentru testare săriți acest pas și folosiți datele demo de la [3.6](#36-date-demo-pentru-testare):
    `db/schema.sql` nu inserează nicio locație în tabelul `locations`. Deoarece fiecare resursă necesită o locație obligatorie (`location_id NOT NULL`), adăugați în `locations` clădirile și sălile reale ale instituției înainte ca administratorii să adauge resurse. Exemplu în `psql`:
 
 ```powershell
@@ -168,6 +174,8 @@ ok
 
 ### 3.5. Crearea primului administrator
 
+Pentru testare puteți folosi contul demo de la [3.6](#36-date-demo-pentru-testare), fără pașii de mai jos.
+
 Toate conturile create din interfața web primesc automat rolul `RESEARCHER`. Primul administrator se creează în doi pași:
 
 1. **Creați contul din aplicație**: deschideți frontend-ul (`http://localhost:5173`), apăsați **Creează cont** și înregistrați persoana care va fi administrator (cu o adresă de email acceptată de `ALLOWED_EMAIL_DOMAINS`).
@@ -183,6 +191,36 @@ psql -U postgres -d rrm_db -c "UPDATE public.users SET role = 'ADMINISTRATOR' WH
    Verificați că actualizarea a reușit (`UPDATE 1`). La reîncărcarea paginii sau la revenirea în fereastra browserului, utilizatorul va vedea fila **Administrare** în bara de sus.
 
    *(Notă: dacă utilizatorul respectiv apucase să creeze rezervări cât timp avea rolul `RESEARCHER`, după promovarea la `ADMINISTRATOR` nu va mai putea crea rezervări noi din cauza trigger-ului `trg_reservations_researcher`.)*
+
+---
+
+### 3.6. Date demo pentru testare
+
+Fișierul `db/date-demo.sql` pregătește aplicația pentru testare: două conturi, trei locații și cinci resurse cu programul lor. **Nu îl folosiți pe un server real.**
+
+1. După pașii 3.1 (punctele 1 și 2), rulați în `Backend-repo`, cu o parolă aleasă de voi (minimum 8 caractere, cu litere și cifre):
+
+```powershell
+psql -U postgres -d rrm_db -v parola=PAROLA_ALEASA -f db/date-demo.sql
+```
+
+   La final apare `Datele demo sunt gata.` Dacă `psql` cere o parolă, aceea este parola PostgreSQL, nu cea aleasă pentru conturi.
+
+2. Autentificați-vă cu parola aleasă:
+
+| Cont | Rol | Ce puteți testa |
+| --- | --- | --- |
+| `student.demo@student.usv.ro` | Student / cercetător | catalog, rezervări, calendar, notificări |
+| `admin.demo@usv.ro` | Cadru didactic / administrator | resurse, indisponibilitate, aprobări, roluri |
+
+3. Scenariu de probă:
+   1. Cu contul de student, rezervați **Laborator Robotică**: rezervarea este aprobată imediat.
+   2. Rezervați **Osciloscop Keysight**: cererea rămâne **În așteptare**.
+   3. Cu contul de administrator, deschideți **Administrare → Cereri de aprobare** și apăsați **Aprobă**.
+   4. Reveniți la contul de student: clopoțelul arată notificarea cu decizia.
+   5. Ca administrator, marcați osciloscopul **Defect** în ziua rezervării: rezervarea se anulează, iar studentul este anunțat.
+
+Pentru a folosi ambele conturi în același timp, deschideți al doilea cont într-o fereastră privată (InPrivate / Incognito).
 
 ---
 
@@ -290,9 +328,9 @@ Pagina **Rezervările mele** conține:
 > [!NOTE]
 > În coloana din dreapta paginii **Rezervările mele**, panoul **Calendar** (mini-calendarul) este în curs de dezvoltare și afișează mesajul `În lucru – vezi TODO în ReservationSidebar.jsx.`.
 
-![Pagina „Rezervările mele” cu cardurile de sumar, istoricul și panoul de notificări](imagini/04-rezervarile-mele.png)
+![Pagina „Rezervările mele” cu cardurile de sumar, rezervările viitoare și panoul de notificări](imagini/04-rezervarile-mele.png)
 
-*Pagina „Rezervările mele” cu cardurile de sumar, istoricul și panoul de notificări*
+*Pagina „Rezervările mele” cu cardurile de sumar, rezervările viitoare și panoul de notificări*
 
 ### 5.5. Calendar (`Calendar`)
 Pagina **Calendarul meu** afișează rezervările proprii (cu excepția celor anulate) în două moduri:
@@ -360,9 +398,9 @@ Pentru revizii sau defecțiuni temporare, folosiți butonul **Indisponibilitate*
   - **Respinge**: deschide fereastra **Respinge cererea**; câmpul **Motivul respingerii** este obligatoriu (minim 3 caractere, maxim 500) și va fi vizibil cercetătorului în notificare și în **Rezervările mele**. Apăsați **Respinge cererea**.
 - Sub tabel se află secțiunea **Decizii recente** (ultimele 20 de decizii luate).
 
-![Pagina „Administrare → Cereri de aprobare” cu secțiunea „Decizii recente”](imagini/08-cereri.png)
+![Pagina „Administrare → Cereri de aprobare” cu butoanele Aprobă / Respinge și „Decizii recente”](imagini/08-cereri.png)
 
-*Pagina „Administrare → Cereri de aprobare” cu secțiunea „Decizii recente”*
+*Pagina „Administrare → Cereri de aprobare” cu butoanele Aprobă / Respinge și „Decizii recente”*
 
 ### 6.4. Utilizatori și roluri (`Administrare → Utilizatori și roluri`)
 - Afișează toate conturile cu numele, departamentul, emailul și rolul curent.

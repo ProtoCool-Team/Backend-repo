@@ -31,6 +31,11 @@ După oricare variantă, rulați o dată și migrările din `db/migrations`
 
     psql -U postgres -d rrm_db -f db/migrations/001_password_reset_tokens.sql
 
+Pentru testare, după varianta 2, adăugați două conturi demo și resursele din
+catalog, cu o parolă aleasă de voi (detalii în manual, la 3.6):
+
+    psql -U postgres -d rrm_db -v parola=PAROLA_ALEASA -f db/date-demo.sql
+
 ## Pornire
 
 1. `npm install`
