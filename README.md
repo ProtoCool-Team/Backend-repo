@@ -3,6 +3,8 @@
 API REST pentru resursele din Research Resource Manager. Toate rutele sunt sub
 `/api/v1`, iar frontend-ul (http://localhost:5173) le apelează direct, prin CORS.
 
+Instalare la beneficiar și ghid pe roluri: [Manual de utilizare](docs/Manual-utilizare-RRM.md).
+
 ## Cerințe
 
 - Node.js 18 sau mai nou
